@@ -1,0 +1,383 @@
+# CLI Agent
+
+`cli-agent` 是一个本地优先的 Go 命令行 AI Agent MVP。  
+当前已经具备这些能力：
+
+- 终端交互式聊天
+- 基于 Eino + OpenAI 兼容接口的模型调用
+- 本地 SQLite 持久化 `session / turn / message / tool / task / event`
+- 基础工具调用
+- 基础 stop policy
+- 本地 `status / inspect / export` 可观测命令
+
+## 系统架构
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│                        CLI Layer (cli/)                         │
+│                                                                 │
+│  ┌──────────────┐   ┌──────────────────────────────────────┐    │
+│  │  REPL Loop   │   │       ApprovalHandler 用户确认       │    │
+│  │  (chat.go)   │──▶│  y: 执行 / n: 跳过 / e: 编辑命令   │    │
+│  └──────┬───────┘   └──────────────────┬───────────────────┘    │
+│         │                              │ 回调                    │
+└─────────┼──────────────────────────────┼────────────────────────┘
+          │                              │
+          ▼                              │
+┌─────────────────────────────────────────────────────────────────┐
+│                    Runtime Layer (runtime/)                      │
+│                                                                 │
+│  ┌──────────────┐  ┌─────────────┐  ┌────────────────────┐     │
+│  │ Orchestrator │  │ Stop Policy │  │ Progress Tracker   │     │
+│  │  session /   │  │  continue / │  │  任务快照 /        │     │
+│  │  turn 管理   │  │  stalled /  │  │  进展签名          │     │
+│  └──────┬───────┘  │  complete   │  └────────────────────┘     │
+│         │          └─────────────┘                               │
+└─────────┼───────────────────────────────────────────────────────┘
+          │
+          ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                     Tool Layer (tools/)                          │
+│                                                                 │
+│  ┌────────────────────────────────────────────────────────┐     │
+│  │              Registry (统一执行入口)                    │     │
+│  │                                                        │     │
+│  │  tool call ──▶ 权限检查 ──▶ confirm? ──▶ 回调 CLI     │     │
+│  │                   │                        │           │     │
+│  │                   │ auto                   │ approved  │     │
+│  │                   ▼                        ▼           │     │
+│  │              执行工具 ◀─────────────────────            │     │
+│  └────────────────────────────────────────────────────────┘     │
+│                                                                 │
+│  ┌────────────┐ ┌────────────┐ ┌───────────┐ ┌─────────────┐  │
+│  │ read_file  │ │ write_file │ │ edit_file │ │    shell    │  │
+│  │  (auto)    │ │ (confirm)  │ │ (confirm) │ │(confirm+edit)│  │
+│  └────────────┘ └────────────┘ └───────────┘ └─────────────┘  │
+│  ┌────────────┐                                                 │
+│  │ todo_write │                                                 │
+│  │  (auto)    │                                                 │
+│  └────────────┘                                                 │
+└─────────────────────────────────────────────────────────────────┘
+          │
+          ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                      Eino Layer (eino/)                         │
+│                                                                 │
+│  ┌────────────────┐ ┌─────────────────┐ ┌──────────────────┐   │
+│  │ Agent Factory  │ │ Runner Adapter  │ │ Callback Bridge  │   │
+│  │ 构建 Eino 模型 │ │ Reply() 适配    │ │ 执行事件桥接     │   │
+│  └────────────────┘ └─────────────────┘ └──────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+          │
+          ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    Store Layer (store/)                          │
+│                           SQLite                                │
+│                                                                 │
+│    sessions │ turns │ messages │ tool_calls │ tasks │ events    │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+## 当前能力
+
+```text
++-------------------+--------------------------------------------------+
+| 能力模块          | 当前状态                                         |
++-------------------+--------------------------------------------------+
+| 聊天              | 已支持                                           |
+| OpenAI 兼容模型   | 已支持                                           |
+| session / turn    | 已持久化                                         |
+| transcript        | 已持久化                                         |
+| tool 调用         | 已支持基础工具                                   |
+| task 跟踪         | 已支持 todo_write                                |
+| stop policy       | 已支持规则版 continue / stalled / ask_user / complete |
+| status / inspect  | 已支持                                           |
+| export            | 已支持导出 JSON                                  |
++-------------------+--------------------------------------------------+
+```
+
+## 运行前提
+
+- 本机已安装 Go
+- 当前目录就是项目根目录
+- 你有一个可用的 OpenAI 兼容接口
+
+当前仓库默认用：
+
+```text
+go run ./cmd/agent ...
+```
+
+## 环境变量
+
+聊天命令需要这些环境变量：
+
+```bash
+export AGENT_PROVIDER=openai-compatible
+export AGENT_BASE_URL='https://your-openai-compatible-endpoint/v1'
+export AGENT_API_KEY='your-api-key'
+export AGENT_MODEL='your-model-id'
+export AGENT_TIMEOUT=2m
+export AGENT_DB_PATH=.cli-agent/agent.db
+export AGENT_SYSTEM_PROMPT='You are a helpful terminal AI assistant.'
+```
+
+也可以直接查看模板：
+
+```bash
+go run ./cmd/agent config env
+```
+
+说明：
+
+- `AGENT_DB_PATH` 不仅用于 `chat`，也用于 `status / inspect / export`
+- `status / inspect / export` 只依赖本地 SQLite，不依赖模型配置
+- `chat` 需要完整模型配置
+
+## 快速开始
+
+查看帮助：
+
+```bash
+go run ./cmd/agent --help
+```
+
+启动聊天：
+
+```bash
+go run ./cmd/agent chat
+```
+
+退出：
+
+```text
+exit
+```
+
+或：
+
+```text
+quit
+```
+
+正常情况下你会看到类似输出：
+
+```text
+chat ready; type `exit` or `quit` to leave
+> assistant> ...
+```
+
+如果模型触发工具调用，还会看到类似：
+
+```text
+assistant> 我先更新一下任务列表。
+tool> start todo_write {"items":[...]}
+tool> done  todo_write
+assistant> 任务已经更新完成。
+```
+
+## 可用命令
+
+### `chat`
+
+进入 REPL，和 agent 对话：
+
+```bash
+go run ./cmd/agent chat
+```
+
+### `status`
+
+查看最近一个 session 的概要状态：
+
+```bash
+AGENT_DB_PATH=.cli-agent/agent.db go run ./cmd/agent status
+```
+
+查看指定 session：
+
+```bash
+AGENT_DB_PATH=.cli-agent/agent.db go run ./cmd/agent status --session sess_xxx
+```
+
+输出示例：
+
+```text
+session> sess_xxx
+status> active
+turns> 3
+messages> 8
+tasks> open=0 running=1 blocked=0 done=2
+tools> 4
+events> 12
+```
+
+### `inspect`
+
+查看某个 session 的最近消息、工具、任务、事件：
+
+```bash
+AGENT_DB_PATH=.cli-agent/agent.db go run ./cmd/agent inspect --limit 20
+```
+
+查看指定 session：
+
+```bash
+AGENT_DB_PATH=.cli-agent/agent.db go run ./cmd/agent inspect --session sess_xxx --limit 20
+```
+
+### `export`
+
+导出某个 session 的 inspect 视图到本地 JSON：
+
+```bash
+AGENT_DB_PATH=.cli-agent/agent.db go run ./cmd/agent export --limit 50
+```
+
+输出示例：
+
+```text
+export> .cli-agent/artifacts/session-sess_xxx-20260401T110039Z.json
+```
+
+## 当前工具
+
+当前已经注册的工具如下：
+
+```text
++-------------+----------------------------------------------------+
+| 工具名      | 说明                                               |
++-------------+----------------------------------------------------+
+| read_file   | 读取工作区内文本文件                               |
+| write_file  | 写入工作区内文本文件                               |
+| shell       | 执行受限白名单命令                                 |
+| todo_write  | 覆盖写入当前 session 的任务列表                    |
++-------------+----------------------------------------------------+
+```
+
+### `shell` 白名单
+
+当前允许的命令：
+
+```text
+pwd
+ls
+cat
+sed
+head
+tail
+wc
+rg
+find
+date
+uname
+which
+echo
+curl
+```
+
+说明：
+
+- `shell` 不是任意命令执行器
+- 不在白名单内的命令会失败
+- 失败不会直接打断整轮对话，失败信息会回传给模型继续处理
+
+### 工具使用建议
+
+模型会自己判断要不要调用工具，但如果你想提高命中率，建议直接说清楚：
+
+```text
+请使用 read_file 读取 README.md 后再总结。
+```
+
+```text
+请先用 shell 查看当前目录结构，再告诉我下一步怎么做。
+```
+
+```text
+请把当前任务列表更新为：
+1. 阅读 README，状态 running
+2. 总结架构，状态 open
+```
+
+## 数据落盘位置
+
+默认 SQLite 路径：
+
+```text
+.cli-agent/agent.db
+```
+
+当前数据库里会保存这些数据：
+
+- `sessions`
+- `turns`
+- `messages`
+- `tool_calls`
+- `tool_results`
+- `tasks`
+- `events`
+
+导出文件默认放在：
+
+```text
+.cli-agent/artifacts
+```
+
+## 运行时行为说明
+
+### turn 是什么
+
+当前实现里，一次“用户输入 -> agent 执行 -> 最终 assistant 回复”算一个 `turn`。
+
+如果一个 turn 中间发生了工具调用，则会进一步拆出：
+
+- user message
+- 中间 assistant message
+- tool call / tool result
+- 最终 assistant message
+
+### stop policy
+
+当前是规则版 stop policy，主要做这些事：
+
+- 有 `open / running` 任务时，不允许轻易结束
+- assistant 口头说“完成了”但缺少证据时，会继续追打一轮
+- 连续两轮都没有新的有效进展时，会转成 `stalled`
+
+典型 stalled 输出会类似：
+
+```text
+当前流程已进入 stalled 状态，自动继续不会产生新的有效进展。
+原因：连续两轮 stop-policy 判断都没有观察到新的有效进展。
+```
+
+## 已知限制
+
+- 当前使用 `go run` 方式运行，没有独立打包脚本
+- `inspect` 目前已经能看消息、工具、任务、事件，但展示仍然偏朴素
+- `tool message` 本身还没有完整纳入 transcript，只是通过 `tool_calls / tool_results / tool events` 暴露
+- `shell` 工具是受限白名单，不适合当通用系统 shell
+- 当前 stop policy 是规则版，不是更强的策略引擎
+- 当前 `status` 的 `turns` 数量是基于消息数估算的，适合 MVP 阶段使用
+
+## 建议使用方式
+
+如果你只是想正常使用这个 agent，建议按下面顺序：
+
+1. 配好模型环境变量
+2. 运行 `go run ./cmd/agent chat`
+3. 先测试一轮简单问答
+4. 再测试一轮明确要求调用工具的任务
+5. 用 `status` 和 `inspect` 查看本地运行轨迹
+6. 用 `export` 导出某个 session 结果
+
+## 相关文件
+
+关键入口：
+
+- [main.go](/Users/bytedance/GolandolandProjects/cli-Agent/cmd/agent/main.go)
+- [root.go](/Users/bytedance/GolandolandProjects/cli-Agent/internal/cli/root.go)
+- [chat.go](/Users/bytedance/GolandolandProjects/cli-Agent/internal/cli/chat.go)
+- [bootstrap.go](/Users/bytedance/GolandolandProjects/cli-Agent/internal/app/bootstrap.go)
+- [mvp.md](/Users/bytedance/GolandolandProjects/cli-Agent/docs/architecture/mvp.md)

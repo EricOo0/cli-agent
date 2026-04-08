@@ -1,0 +1,4 @@
+.cli-agent/
+*.db
+.idea/
+factorial_*.py

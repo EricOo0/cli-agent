@@ -1,0 +1,97 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/bytedance/cli-agent/internal/app"
+	"github.com/spf13/cobra"
+)
+
+func NewRootCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:           "agent",
+		Short:         "Local-first terminal AI agent MVP",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.CompletionOptions.DisableDefaultCmd = true
+	cmd.AddCommand(newChatCmd())
+	cmd.AddCommand(newConfigCmd())
+	cmd.AddCommand(newStatusCmd())
+	cmd.AddCommand(newInspectCmd())
+	cmd.AddCommand(newExportCmd())
+
+	return cmd
+}
+
+func newConfigCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "config",
+		Short: "Show configuration helpers",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "env",
+		Short: "Print a shell template for required environment variables",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), `export AGENT_PROVIDER=openai-compatible
+export AGENT_BASE_URL=https://your-openai-compatible-endpoint/v1
+export AGENT_API_KEY=your-api-key
+export AGENT_MODEL=your-model-id
+export AGENT_TIMEOUT=2m
+export AGENT_DB_PATH=.cli-agent/agent.db
+export AGENT_SYSTEM_PROMPT='You are a helpful terminal AI assistant.'`)
+			return err
+		},
+	})
+
+	return cmd
+}
+
+func newExportCmd() *cobra.Command {
+	var sessionID string
+	var limit int
+
+	cmd := &cobra.Command{
+		Use:   "export",
+		Short: "Export a session inspect view to local JSON",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := app.LoadConfigFromEnv()
+			if err != nil {
+				return err
+			}
+
+			application, err := app.BootstrapLocalApp(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+
+			if sessionID == "" {
+				session, err := application.SessionRepo.GetLatest(cmd.Context())
+				if err != nil {
+					return err
+				}
+				sessionID = session.ID
+			}
+
+			path, err := application.ExportService.ExportSessionJSON(cmd.Context(), sessionID, limit)
+			if err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "export> %s\n", path)
+			return err
+		},
+	}
+
+	cmd.Flags().StringVar(&sessionID, "session", "", "session id to export; defaults to latest session")
+	cmd.Flags().IntVar(&limit, "limit", 50, "maximum number of recent messages/tools/events to export")
+	return cmd
+}
