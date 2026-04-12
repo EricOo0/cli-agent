@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/cloudwego/eino v0.8.5
 	github.com/cloudwego/eino-ext/components/model/openai v0.1.11
+	github.com/creack/pty v1.1.9
 	github.com/spf13/cobra v1.10.2
 	modernc.org/sqlite v1.48.0
 )

@@ -12,6 +12,7 @@ import (
 	"github.com/bytedance/cli-agent/internal/observe"
 	"github.com/bytedance/cli-agent/internal/runtime"
 	"github.com/bytedance/cli-agent/internal/service"
+	"github.com/bytedance/cli-agent/internal/shellsession"
 	skillruntime "github.com/bytedance/cli-agent/internal/skills"
 	"github.com/bytedance/cli-agent/internal/store"
 	"github.com/bytedance/cli-agent/internal/tools"
@@ -23,6 +24,7 @@ type App struct {
 	SessionRepo    *store.SessionRepo
 	InspectService *service.InspectService
 	ExportService  *service.ExportService
+	ShellManager   *shellsession.Manager
 }
 
 type localDeps struct {
@@ -55,6 +57,7 @@ func BootstrapChatApp(ctx context.Context, cfg Config, approval tools.ApprovalHa
 	if err != nil {
 		return nil, err
 	}
+	shellManager := shellsession.NewManager(deps.workspaceRoot, os.Environ())
 
 	skillIndex := skillruntime.BuildIndex(deps.workspaceRoot, skillruntime.Scan(deps.workspaceRoot))
 	systemPrompt := cfg.SystemPrompt
@@ -84,9 +87,21 @@ func BootstrapChatApp(ctx context.Context, cfg Config, approval tools.ApprovalHa
 	if err != nil {
 		return nil, fmt.Errorf("build write_file tool: %w", err)
 	}
-	shellTool, err := tools.NewShellTool(deps.workspaceRoot)
+	shellTool, err := tools.NewShellTool(shellManager)
 	if err != nil {
 		return nil, fmt.Errorf("build shell tool: %w", err)
+	}
+	shellStatusTool, err := tools.NewShellStatusTool(shellManager)
+	if err != nil {
+		return nil, fmt.Errorf("build shell_status tool: %w", err)
+	}
+	shellInterruptTool, err := tools.NewShellInterruptTool(shellManager)
+	if err != nil {
+		return nil, fmt.Errorf("build shell_interrupt tool: %w", err)
+	}
+	shellResetTool, err := tools.NewShellResetTool(shellManager)
+	if err != nil {
+		return nil, fmt.Errorf("build shell_reset tool: %w", err)
 	}
 	editFileTool, err := tools.NewEditFileTool(deps.workspaceRoot)
 	if err != nil {
@@ -109,7 +124,7 @@ func BootstrapChatApp(ctx context.Context, cfg Config, approval tools.ApprovalHa
 		return nil, fmt.Errorf("build skill_load tool: %w", err)
 	}
 
-	registry, err := tools.NewRegistry(callbackBridge, nil, approval, readFileTool, writeFileTool, editFileTool, shellTool, todoWriteTool, skillsListTool, skillsSearchTool, skillLoadTool)
+	registry, err := tools.NewRegistry(callbackBridge, nil, approval, readFileTool, writeFileTool, editFileTool, shellTool, shellStatusTool, shellInterruptTool, shellResetTool, todoWriteTool, skillsListTool, skillsSearchTool, skillLoadTool)
 	if err != nil {
 		return nil, fmt.Errorf("build tool registry: %w", err)
 	}
@@ -128,6 +143,7 @@ func BootstrapChatApp(ctx context.Context, cfg Config, approval tools.ApprovalHa
 		deps.eventSink,
 		einoapp.NewChatRunner(agent),
 	)
+	app.ShellManager = shellManager
 
 	return app, nil
 }

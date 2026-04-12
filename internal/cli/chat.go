@@ -52,6 +52,9 @@ func runChat(cmd *cobra.Command, args []string, agentName string) error {
 	if err != nil {
 		return err
 	}
+	if application.ShellManager != nil {
+		defer application.ShellManager.CloseAll()
+	}
 
 	renderInfo(cmd.OutOrStdout(), "chat ready; type `exit` or `quit` to leave")
 

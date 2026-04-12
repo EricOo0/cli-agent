@@ -2,86 +2,73 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
+	"time"
 
+	"github.com/bytedance/cli-agent/internal/shellsession"
 	einotool "github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
 type shellInput struct {
 	Command string `json:"command" jsonschema:"description=要执行的完整 shell 命令"`
-	Workdir string `json:"workdir,omitempty" jsonschema:"description=相对工作区的执行目录"`
+	WaitMS  int    `json:"wait_ms,omitempty" jsonschema:"description=等待命令完成的毫秒数,default=1500"`
 }
 
 type shellOutput struct {
-	OK           bool   `json:"ok"`
-	Command      string `json:"command"`
-	ExitCode     int    `json:"exit_code"`
-	Stdout       string `json:"stdout"`
-	Stderr       string `json:"stderr"`
-	Truncated    bool   `json:"truncated"`
-	ArtifactPath string `json:"artifact_path"`
+	OK             bool   `json:"ok"`
+	Command        string `json:"command"`
+	Status         string `json:"status"`
+	Exists         bool   `json:"exists"`
+	SessionShellID string `json:"session_shell_id"`
+	Cwd            string `json:"cwd"`
+	CurrentCommand string `json:"current_command"`
+	ElapsedMS      int64  `json:"elapsed_ms"`
+	IdleMS         int64  `json:"idle_ms"`
+	LastExitCode   string `json:"last_exit_code"`
+	RecentOutput   string `json:"recent_output"`
+	StatusMessage  string `json:"status_message"`
+	CleanupStatus  string `json:"cleanup_status,omitempty"`
+	ArtifactPath   string `json:"artifact_path"`
 }
 
-// NewShellTool 创建全能 shell 工具，通过 sh -c 执行任意命令。
-// 安全性由 Registry 的权限确认机制保障。
-func NewShellTool(workspaceRoot string) (einotool.InvokableTool, error) {
+// NewShellTool 创建长活 shell 工具，通过 chat session 绑定的 shell session 执行命令。
+func NewShellTool(manager *shellsession.Manager) (einotool.InvokableTool, error) {
 	return utils.InferTool("shell", "执行 shell 命令，支持管道、重定向等 shell 特性。", func(ctx context.Context, input shellInput) (shellOutput, error) {
 		command := strings.TrimSpace(input.Command)
 		if command == "" {
 			return shellOutput{}, fmt.Errorf("command cannot be empty")
 		}
 
-		workdir := workspaceRoot
-		if strings.TrimSpace(input.Workdir) != "" {
-			resolved, err := resolveWorkspacePath(workspaceRoot, input.Workdir)
-			if err != nil {
-				return shellOutput{}, err
-			}
-			workdir = resolved
+		execCtx, ok := ExecutionContextFromContext(ctx)
+		if !ok || strings.TrimSpace(execCtx.SessionID) == "" {
+			return shellOutput{}, fmt.Errorf("missing session context for shell")
 		}
 
-		cmd := exec.CommandContext(ctx, "sh", "-c", command)
-		cmd.Dir = workdir
-
-		var stdout bytes.Buffer
-		var stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-
-		err := cmd.Run()
-		exitCode := 0
-		if err != nil {
-			if exitErr, ok := err.(*exec.ExitError); ok {
-				exitCode = exitErr.ExitCode()
-			} else {
-				return shellOutput{}, fmt.Errorf("run command: %w", err)
-			}
+		if manager == nil {
+			return shellOutput{}, fmt.Errorf("shell manager is required")
 		}
 
-		const maxOutputLen = 8000
-		stdoutText, stdoutTruncated := truncateString(stdout.String(), maxOutputLen)
-		stderrText, stderrTruncated := truncateString(stderr.String(), maxOutputLen)
+		result := manager.Run(execCtx.SessionID, command, time.Duration(input.WaitMS)*time.Millisecond)
+		snapshot := result.Snapshot
 
 		return shellOutput{
-			OK:           err == nil,
-			Command:      command,
-			ExitCode:     exitCode,
-			Stdout:       stdoutText,
-			Stderr:       stderrText,
-			Truncated:    stdoutTruncated || stderrTruncated,
-			ArtifactPath: "",
+			OK:             snapshot.Status != shellsession.ShellStateBroken,
+			Command:        command,
+			Status:         string(snapshot.Status),
+			Exists:         snapshot.Exists,
+			SessionShellID: snapshot.SessionShellID,
+			Cwd:            snapshot.Cwd,
+			CurrentCommand: snapshot.CurrentCommand,
+			ElapsedMS:      snapshot.ElapsedMS,
+			IdleMS:         snapshot.IdleMS,
+			LastExitCode:   snapshot.LastExitCode,
+			RecentOutput:   snapshot.RecentOutput,
+			StatusMessage:  snapshot.StatusMessage,
+			CleanupStatus:  result.CleanupStatus,
+			ArtifactPath:   "",
 		}, nil
 	})
-}
-
-func truncateString(value string, maxLen int) (string, bool) {
-	if len(value) <= maxLen {
-		return value, false
-	}
-	return value[:maxLen], true
 }
