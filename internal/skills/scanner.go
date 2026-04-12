@@ -138,12 +138,6 @@ func parseMetadata(content []byte) (metadata, string) {
 		keyNode := root.Content[i]
 		valueNode := root.Content[i+1]
 
-		keyID := frontmatterKeyID(keyNode)
-		if seen[keyID] {
-			return metadata{}, fmt.Sprintf("duplicate %s", frontmatterKeyName(keyNode))
-		}
-		seen[keyID] = true
-
 		if keyNode.Kind != yaml.ScalarNode || keyNode.Tag != "!!str" {
 			continue
 		}
@@ -151,6 +145,11 @@ func parseMetadata(content []byte) (metadata, string) {
 		key := strings.TrimSpace(keyNode.Value)
 		switch key {
 		case "name", "description":
+			if seen[key] {
+				return metadata{}, fmt.Sprintf("duplicate %s", key)
+			}
+			seen[key] = true
+
 			value, reason := scalarStringValue(valueNode, key == "name")
 			if reason != "" {
 				return metadata{}, reason
@@ -249,23 +248,6 @@ func isBlankLine(line []byte) bool {
 
 func isDelimiterLine(line []byte) bool {
 	return bytes.Equal(line, []byte("---"))
-}
-
-func frontmatterKeyID(node *yaml.Node) string {
-	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
-		return fmt.Sprintf("%d|%s|%s", node.Kind, node.Tag, strings.TrimSpace(node.Value))
-	}
-	return fmt.Sprintf("%d|%s|%s", node.Kind, node.Tag, node.Value)
-}
-
-func frontmatterKeyName(node *yaml.Node) string {
-	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
-		key := strings.TrimSpace(node.Value)
-		if key != "" {
-			return key
-		}
-	}
-	return "frontmatter key"
 }
 
 func relSlash(workspaceRoot string, path string) string {
