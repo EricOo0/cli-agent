@@ -8,9 +8,8 @@ import (
 )
 
 const (
-	DefaultProvider     = "openai-compatible"
-	DefaultSystemPrompt = "You are a helpful terminal AI assistant."
-	DefaultTimeout      = 2 * time.Minute
+	DefaultProvider = "openai-compatible"
+	DefaultTimeout  = 2 * time.Minute
 )
 
 type Config struct {
@@ -18,6 +17,7 @@ type Config struct {
 	Model        string
 	APIKey       string
 	BaseURL      string
+	AgentName    string
 	SystemPrompt string
 	Timeout      time.Duration
 	DBPath       string
@@ -29,7 +29,7 @@ func LoadConfigFromEnv() (Config, error) {
 		Model:        strings.TrimSpace(os.Getenv("AGENT_MODEL")),
 		APIKey:       strings.TrimSpace(os.Getenv("AGENT_API_KEY")),
 		BaseURL:      strings.TrimSpace(os.Getenv("AGENT_BASE_URL")),
-		SystemPrompt: firstNonEmpty(os.Getenv("AGENT_SYSTEM_PROMPT"), DefaultSystemPrompt),
+		SystemPrompt: strings.TrimSpace(os.Getenv("AGENT_SYSTEM_PROMPT")),
 		Timeout:      DefaultTimeout,
 		DBPath:       firstNonEmpty(os.Getenv("AGENT_DB_PATH"), ".cli-agent/agent.db"),
 	}

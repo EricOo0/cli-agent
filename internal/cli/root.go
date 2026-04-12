@@ -47,7 +47,8 @@ export AGENT_API_KEY=your-api-key
 export AGENT_MODEL=your-model-id
 export AGENT_TIMEOUT=2m
 export AGENT_DB_PATH=.cli-agent/agent.db
-export AGENT_SYSTEM_PROMPT='You are a helpful terminal AI assistant.'`)
+# Optional: appended after the selected built-in Agent prompt.
+export AGENT_SYSTEM_PROMPT='Always answer in concise Chinese and call out missing data.'`)
 			return err
 		},
 	})
