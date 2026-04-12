@@ -117,10 +117,19 @@ Behavior:
 Externally visible shell state is intentionally small:
 
 ```text
+no_session
 idle
 running
 broken
 ```
+
+### `no_session`
+
+- No shell session exists yet for the chat session.
+- This is distinct from `idle`.
+- `shell_status` may return `no_session`.
+- `shell` creates a session when needed.
+- `shell_reset` creates a fresh `idle` session.
 
 ### `idle`
 
@@ -145,6 +154,7 @@ broken
 
 ```text
 status
+exists
 session_shell_id
 cwd
 current_command
@@ -157,6 +167,7 @@ status_message
 
 Interpretation:
 
+- `exists=false` means `status=no_session`
 - `elapsed_ms`: how long the current command has been running
 - `idle_ms`: how long since new output was last seen
 - `recent_output`: recent stdout/stderr excerpt, not full stream
@@ -253,6 +264,8 @@ type ShellSession struct {
 }
 ```
 
+Each shell session must also have per-session synchronization so operations are serialized. A simple per-session mutex is acceptable for first version. `shell`, `shell_status`, `shell_interrupt`, and `shell_reset` must not observe or mutate partially transitioned state.
+
 ### `runner.go`
 
 Responsibilities:
@@ -292,6 +305,9 @@ Initial shell state:
 
 - cwd = workspace root
 - env = inherited process environment snapshot
+- shell must own a controlling PTY/terminal before accepting commands
+- the manager must detect shell readiness after startup/reset before marking the session `idle`
+- Ctrl+C is sent to the PTY foreground command path, not to an arbitrary detached process
 
 ## Command Boundary Detection
 
@@ -368,6 +384,11 @@ Execution model:
 2. Create a new shell session.
 3. Return an `idle` snapshot.
 
+Hard recovery requirement:
+
+- Reset must terminate the shell process group, not only the direct shell process.
+- If process-group teardown is incomplete or cannot be confirmed, the new session must still be created, but the result should report partial cleanup so the system can surface that state.
+
 ## Concurrency Rules
 
 First version supports only one foreground command at a time per shell session.
@@ -407,7 +428,7 @@ use shell_status, shell_interrupt, or shell_reset first
 
 ### No session
 
-- `shell_status`: return a no-session idle-like snapshot without creating a shell
+- `shell_status`: return `status=no_session`, `exists=false`, without creating a shell
 - `shell_reset`: create and return `idle`
 - `shell_interrupt`: return `no running command`
 
