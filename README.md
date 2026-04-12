@@ -9,6 +9,7 @@
 - 基础工具调用
 - 基础 stop policy
 - 本地 `status / inspect / export` 可观测命令
+- 内置 Agent 角色：默认助手、股票技术面、股票基本面与消息面、股票板块分析
 
 ## 系统架构
 
@@ -119,7 +120,8 @@ export AGENT_API_KEY='your-api-key'
 export AGENT_MODEL='your-model-id'
 export AGENT_TIMEOUT=2m
 export AGENT_DB_PATH=.cli-agent/agent.db
-export AGENT_SYSTEM_PROMPT='You are a helpful terminal AI assistant.'
+# Optional: appended after the selected built-in Agent prompt.
+export AGENT_SYSTEM_PROMPT='Always answer in concise Chinese and call out missing data.'
 ```
 
 也可以直接查看模板：
@@ -131,6 +133,7 @@ go run ./cmd/agent config env
 说明：
 
 - `AGENT_DB_PATH` 不仅用于 `chat`，也用于 `status / inspect / export`
+- `AGENT_SYSTEM_PROMPT` 是追加约束；默认系统提示词来自内置 `default` Agent
 - `status / inspect / export` 只依赖本地 SQLite，不依赖模型配置
 - `chat` 需要完整模型配置
 
@@ -185,6 +188,29 @@ assistant> 任务已经更新完成。
 ```bash
 go run ./cmd/agent chat
 ```
+
+启动指定 Agent：
+
+```bash
+go run ./cmd/agent chat --agent tech
+```
+
+### `agents`
+
+查看内置 Agent：
+
+```bash
+go run ./cmd/agent agents
+```
+
+内置 Agent：
+
+| 名称 | 别名 | 用途 |
+|------|------|------|
+| `default` | - | 通用终端助手 |
+| `stock-tech` | `tech` | 股票行情技术面分析 |
+| `stock-fundamental` | `fund` | 股票基本面与消息面分析 |
+| `stock-sector` | `sector` | 股票板块分析 |
 
 ### `status`
 
