@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/bytedance/cli-agent/internal/agentcatalog"
 	"github.com/bytedance/cli-agent/internal/app"
 	"github.com/bytedance/cli-agent/internal/runtime"
 	"github.com/bytedance/cli-agent/internal/tools"
@@ -15,18 +16,32 @@ import (
 )
 
 func newChatCmd() *cobra.Command {
-	return &cobra.Command{
+	var agentName string
+
+	cmd := &cobra.Command{
 		Use:   "chat",
 		Short: "Start an interactive terminal chat session",
-		RunE:  runChat,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runChat(cmd, args, agentName)
+		},
 	}
+
+	cmd.Flags().StringVar(&agentName, "agent", agentcatalog.DefaultAgentName, "built-in agent name or alias")
+	return cmd
 }
 
-func runChat(cmd *cobra.Command, args []string) error {
+func runChat(cmd *cobra.Command, args []string, agentName string) error {
 	cfg, err := app.LoadConfigFromEnv()
 	if err != nil {
 		return err
 	}
+
+	selectedAgent, err := agentcatalog.Resolve(agentName)
+	if err != nil {
+		return err
+	}
+	cfg.AgentName = selectedAgent.Name
+	cfg.SystemPrompt = agentcatalog.ComposeSystemPrompt(selectedAgent, cfg.SystemPrompt)
 
 	scanner := bufio.NewScanner(cmd.InOrStdin())
 	scanner.Buffer(make([]byte, 0, 1024), 1024*1024)
@@ -68,7 +83,6 @@ func runChat(cmd *cobra.Command, args []string) error {
 			renderInfo(cmd.OutOrStdout(), "bye")
 			return nil
 		}
-
 
 		turnCtx := tools.WithToolEventHandler(cmd.Context(), func(event tools.ToolEvent) {
 			renderToolEvent(cmd.OutOrStdout(), event)
