@@ -83,7 +83,7 @@ Input shape:
 
 Behavior:
 
-- If no shell session exists, create one and return `idle`.
+- If no shell session exists, return a no-session snapshot without creating one.
 - If `wait_ms > 0`, wait up to that duration for new output or a state transition before returning.
 - Return the current shell state snapshot.
 
@@ -185,6 +185,16 @@ Not:
 ```text
 running -> interrupt
 ```
+
+## Default Progress Policy
+
+To avoid ambiguous looping behavior, first version defines a default policy:
+
+- If `status=running` and `idle_ms < 5000`, prefer `shell_status(wait_ms=1000)` again.
+- If `status=running` and `idle_ms >= 5000`, treat the command as potentially stuck and prefer `shell_interrupt`.
+- If one `shell_interrupt` attempt does not recover the session and the shell remains `running` or becomes `broken`, prefer `shell_reset`.
+
+This is a default behavioral guideline for tool descriptions and prompt guidance, so the model and runtime semantics remain aligned.
 
 ## Internal Architecture
 
@@ -291,13 +301,13 @@ Pattern:
 
 ```sh
 <user command>
-printf '\n__CLI_AGENT_DONE__:<request-id>:%s\n' "$?"
+printf '\n__CLI_AGENT_DONE__:<token>:%s\n' "$?"
 ```
 
 The subsystem watches PTY output until it sees:
 
 ```text
-__CLI_AGENT_DONE__:<request-id>:<exit-code>
+__CLI_AGENT_DONE__:<token>:<exit-code>
 ```
 
 This is required to:
@@ -305,6 +315,13 @@ This is required to:
 - separate output belonging to one command
 - know when the command finished
 - capture exit code reliably
+
+Sentinel requirements:
+
+- Generate a unique unpredictable token for every command execution.
+- Use token matching plus exit-code shape validation before accepting a sentinel.
+- Treat any ambiguous or malformed sentinel match as a sentinel failure.
+- On sentinel failure, mark the shell `broken` and recommend `shell_reset` rather than guessing command completion.
 
 ## Execution Semantics
 
@@ -328,7 +345,7 @@ Execution model:
 
 Execution model:
 
-1. If shell session is missing, create it and return `idle`.
+1. If shell session is missing, return a no-session snapshot and do not create a shell.
 2. Optionally wait `wait_ms` for additional output or a state transition.
 3. Return current snapshot.
 
@@ -390,7 +407,7 @@ use shell_status, shell_interrupt, or shell_reset first
 
 ### No session
 
-- `shell_status`: create and return `idle`
+- `shell_status`: return a no-session idle-like snapshot without creating a shell
 - `shell_reset`: create and return `idle`
 - `shell_interrupt`: return `no running command`
 
@@ -423,6 +440,18 @@ Recommended recorded fields:
 - whether reset occurred
 
 This may reuse the existing tool/event observation layer or extend it, but first version only needs enough observability to make `inspect` and local debugging reasonable.
+
+## Lifecycle And Cleanup
+
+Shell session ownership is tied to chat session ownership.
+
+Rules:
+
+- A shell session is created lazily on the first `shell` call for a chat session.
+- `shell_status` alone must not create a shell session.
+- When a chat session ends normally, its shell session should be closed.
+- When the agent process exits, all shell sessions should be closed best-effort.
+- If idle-time reclamation is added later, it must be explicitly documented; first version does not require it.
 
 ## Verification
 
