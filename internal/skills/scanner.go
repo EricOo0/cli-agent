@@ -109,13 +109,14 @@ func readSkill(workspaceRoot string, skillPath string) (Skill, *Diagnostic) {
 func parseMetadata(content []byte) (metadata, string) {
 	body := bytes.TrimPrefix(content, []byte{0xEF, 0xBB, 0xBF})
 
-	first, second, err := frontmatterBounds(body)
+	start, err := frontmatterBounds(body)
 	if err != nil {
 		return metadata{}, err.Error()
 	}
 
 	var doc yaml.Node
-	if err := yaml.Unmarshal(body[first:second], &doc); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(body[start:]))
+	if err := decoder.Decode(&doc); err != nil {
 		return metadata{}, fmt.Sprintf("parse frontmatter: %v", err)
 	}
 	if len(doc.Content) == 0 {
@@ -185,7 +186,7 @@ func scalarStringValue(node *yaml.Node, singleLine bool) (string, string) {
 	return value, ""
 }
 
-func frontmatterBounds(content []byte) (int, int, error) {
+func frontmatterBounds(content []byte) (int, error) {
 	offset := 0
 	for offset < len(content) {
 		lineStart := offset
@@ -196,22 +197,12 @@ func frontmatterBounds(content []byte) (int, int, error) {
 			offset = next
 			continue
 		}
-		if bytes.Equal(line, []byte("---")) {
-			bodyStart := next
-			for bodyStart < len(content) {
-				frontStart := bodyStart
-				frontEnd, frontNext := nextLine(content, bodyStart)
-				frontLine := trimLineEnding(content[frontStart:frontEnd])
-				if bytes.Equal(frontLine, []byte("---")) {
-					return bodyStart, frontEnd, nil
-				}
-				bodyStart = frontNext
-			}
-			return 0, 0, fmt.Errorf("missing frontmatter end delimiter")
+		if isDelimiterLine(line) {
+			return next, nil
 		}
-		return 0, 0, fmt.Errorf("missing frontmatter")
+		return 0, fmt.Errorf("missing frontmatter")
 	}
-	return 0, 0, fmt.Errorf("missing frontmatter")
+	return 0, fmt.Errorf("missing frontmatter")
 }
 
 func nextLine(content []byte, start int) (lineEnd int, next int) {
@@ -239,6 +230,10 @@ func isBlankLine(line []byte) bool {
 		}
 	}
 	return true
+}
+
+func isDelimiterLine(line []byte) bool {
+	return bytes.Equal(bytes.TrimLeft(line, " \t"), []byte("---"))
 }
 
 func relSlash(workspaceRoot string, path string) string {
