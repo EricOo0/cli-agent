@@ -11,6 +11,7 @@
 - 本地 `status / inspect / export` 可观测命令
 - 内置 Agent 角色：默认助手、股票技术面、股票基本面与消息面、股票板块分析
 - 项目级 skills：扫描 `./skills/*/SKILL.md`，支持搜索、加载和按需使用资源
+- 长活 shell session：同一 chat session 内保留 `cd` / `export` / `source` 等 shell 状态
 
 ## 系统架构
 
@@ -53,12 +54,16 @@
 │                                                                 │
 │  ┌────────────┐ ┌────────────┐ ┌───────────┐ ┌─────────────┐  │
 │  │ read_file  │ │ write_file │ │ edit_file │ │    shell    │  │
-│  │  (auto)    │ │ (confirm)  │ │ (confirm) │ │(confirm+edit)│  │
+│  │  (auto)    │ │ (confirm)  │ │ (confirm) │ │(confirm+session)││
 │  └────────────┘ └────────────┘ └───────────┘ └─────────────┘  │
 │  ┌────────────┐                                                 │
 │  │ todo_write │                                                 │
 │  │  (auto)    │                                                 │
 │  └────────────┘                                                 │
+│  ┌──────────────┐ ┌────────────────┐ ┌──────────────┐           │
+│  │ shell_status │ │ shell_interrupt│ │ shell_reset  │           │
+│  │   (auto)     │ │   (confirm)    │ │  (confirm)   │           │
+│  └──────────────┘ └────────────────┘ └──────────────┘           │
 └─────────────────────────────────────────────────────────────────┘
           │
           ▼
@@ -90,7 +95,7 @@
 | OpenAI 兼容模型   | 已支持                                           |
 | session / turn    | 已持久化                                         |
 | transcript        | 已持久化                                         |
-| tool 调用         | 已支持基础工具                                   |
+| tool 调用         | 已支持基础工具与长活 shell session               |
 | task 跟踪         | 已支持 todo_write                                |
 | stop policy       | 已支持规则版 continue / stalled / ask_user / complete |
 | status / inspect  | 已支持                                           |
@@ -204,6 +209,19 @@ tool> done  todo_write
 assistant> 任务已经更新完成。
 ```
 
+如果模型触发长活 shell session，还可能看到类似：
+
+```text
+tool> start shell {"command":"cd internal && pwd"}
+tool> done  shell
+assistant> shell 已进入 internal 目录。
+tool> start shell {"command":"sleep 30"}
+tool> done  shell
+assistant> 命令仍在运行，我先查看状态。
+tool> start shell_status {}
+tool> done  shell_status
+```
+
 ## 可用命令
 
 ### `chat`
@@ -219,6 +237,14 @@ go run ./cmd/agent chat
 ```bash
 go run ./cmd/agent chat --agent tech
 ```
+
+长活 shell 语义：
+
+- 同一个 `chat` session 内，`shell` 会保留 `cd` / `export` / `source` 的副作用
+- 长命令默认先短等待，再返回 `running`
+- 需要继续观察时，用 `shell_status`
+- 需要中断当前命令时，用 `shell_interrupt`
+- 需要丢弃当前 shell 状态时，用 `shell_reset`
 
 ### `agents`
 
@@ -321,37 +347,25 @@ export> .cli-agent/artifacts/session-sess_xxx-20260401T110039Z.json
 +-------------+----------------------------------------------------+
 | read_file   | 读取工作区内文本文件                               |
 | write_file  | 写入工作区内文本文件                               |
-| shell       | 执行受限白名单命令                                 |
+| shell       | 在当前 chat session 的长活 shell 中执行命令        |
+| shell_status| 查看当前 shell session 状态                        |
+| shell_interrupt | 尝试中断当前运行中的 shell 命令                 |
+| shell_reset | 重置当前 shell session                             |
 | todo_write  | 覆盖写入当前 session 的任务列表                    |
 +-------------+----------------------------------------------------+
 ```
 
-### `shell` 白名单
+### 长活 Shell
 
-当前允许的命令：
+当前 `shell` 已升级为长活 shell session：
 
-```text
-pwd
-ls
-cat
-sed
-head
-tail
-wc
-rg
-find
-date
-uname
-which
-echo
-curl
-```
+- 同一个 chat session 绑定一个 shell session
+- `shell` 仍然需要确认
+- `shell_status` 用于查看当前 shell 是否 `no_session / idle / running / broken`
+- `shell_interrupt` 优先尝试中断当前前台命令并保留 shell 状态
+- `shell_reset` 会丢弃当前 shell session 的状态并重建一个新的 shell
 
-说明：
-
-- `shell` 不是任意命令执行器
-- 不在白名单内的命令会失败
-- 失败不会直接打断整轮对话，失败信息会回传给模型继续处理
+第一版不保证 `vim`、`less`、交互式 Python REPL 这类程序的完整体验。
 
 ### 工具使用建议
 
@@ -428,7 +442,7 @@ curl
 - 当前使用 `go run` 方式运行，没有独立打包脚本
 - `inspect` 目前已经能看消息、工具、任务、事件，但展示仍然偏朴素
 - `tool message` 本身还没有完整纳入 transcript，只是通过 `tool_calls / tool_results / tool events` 暴露
-- `shell` 工具是受限白名单，不适合当通用系统 shell
+- 长活 shell session 会保留 `cd/export/source` 等状态，但交互式程序支持仍有限
 - 当前 stop policy 是规则版，不是更强的策略引擎
 - 当前 `status` 的 `turns` 数量是基于消息数估算的，适合 MVP 阶段使用
 
