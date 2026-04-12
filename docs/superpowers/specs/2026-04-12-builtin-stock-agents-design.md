@@ -66,6 +66,22 @@ agent agents
 
 The command prints built-in Agent names, aliases, and descriptions. It must not require model environment variables or open the local SQLite database.
 
+Output order must be stable:
+
+1. `default`
+2. `stock-tech`
+3. `stock-fundamental`
+4. `stock-sector`
+
+Output format:
+
+```text
+default                 aliases: -             general terminal AI assistant
+stock-tech              aliases: tech          stock price technical-analysis assistant
+stock-fundamental       aliases: fund          stock fundamental and news-analysis assistant
+stock-sector            aliases: sector        stock sector-analysis assistant
+```
+
 ### Error Behavior
 
 ```bash
@@ -91,7 +107,14 @@ Additional user instructions:
 
 If `AGENT_SYSTEM_PROMPT` is empty, the final system prompt is only the built-in Agent prompt.
 
-`agent config env` should continue to print `AGENT_SYSTEM_PROMPT`, but describe it as additional instructions rather than the whole system prompt.
+`agent config env` should continue to print `AGENT_SYSTEM_PROMPT`, but describe it as optional additional instructions rather than the whole system prompt.
+
+The prompt-related part of the template should be:
+
+```bash
+# Optional: appended after the selected built-in Agent prompt.
+export AGENT_SYSTEM_PROMPT='Always answer in concise Chinese and call out missing data.'
+```
 
 ## Built-in Agents
 
@@ -202,7 +225,7 @@ func Resolve(name string) (BuiltinAgent, error)
 func ComposeSystemPrompt(agent BuiltinAgent, extra string) string
 ```
 
-`Resolve` should accept canonical names and aliases. Names should be case-insensitive after trimming spaces.
+`Resolve` should accept canonical names and aliases. Canonical names and aliases use the same normalization rule: trim surrounding spaces, then compare case-insensitively. For example, `TECH`, ` tech `, and `tech` all resolve to `stock-tech`.
 
 `ComposeSystemPrompt` should trim both inputs and only add the additional-instructions section when `extra` is not empty.
 
