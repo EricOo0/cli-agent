@@ -1,0 +1,4 @@
+interface:
+  display_name: "Playwright CLI"
+  short_description: "Drive browsers from the shell for testing and data capture"
+  default_prompt: "Use Playwright CLI commands to open pages, interact with elements, take snapshots, and manage sessions."
