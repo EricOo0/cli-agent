@@ -209,7 +209,7 @@ func frontmatterBounds(content []byte) (int, int, error) {
 				frontEnd, frontNext := nextLine(content, bodyStart)
 				frontLine := trimLineEnding(content[frontStart:frontEnd])
 				if isDelimiterLine(frontLine) {
-					return next, frontEnd, nil
+					return next, frontStart, nil
 				}
 				bodyStart = frontNext
 			}
@@ -252,6 +252,9 @@ func isDelimiterLine(line []byte) bool {
 }
 
 func frontmatterKeyID(node *yaml.Node) string {
+	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
+		return fmt.Sprintf("%d|%s|%s", node.Kind, node.Tag, strings.TrimSpace(node.Value))
+	}
 	return fmt.Sprintf("%d|%s|%s", node.Kind, node.Tag, node.Value)
 }
 
