@@ -68,6 +68,8 @@ The command prints built-in Agent names, aliases, and descriptions. It must not 
 
 Implementation rule: `agent agents` must call `agentcatalog.List()` directly from the CLI command and must not call `app.LoadConfigFromEnv`, `app.BootstrapLocalApp`, or `app.BootstrapChatApp`.
 
+This command must also bypass any shared root-level initialization hook, helper, or pre-run path that loads environment config, validates model settings, opens SQLite, or creates application dependencies.
+
 Output order must be stable:
 
 1. `default`
@@ -96,7 +98,9 @@ returns an error that includes the unknown name and available Agent names or ali
 
 `--agent` selects the built-in base role.
 
-`AGENT_SYSTEM_PROMPT` remains supported, but its meaning becomes additional instructions appended to the selected built-in Agent prompt.
+`AGENT_SYSTEM_PROMPT` remains supported, but its meaning becomes additional instructions appended to the selected built-in Agent prompt. It must only contain the user-provided environment variable value. If the user does not set `AGENT_SYSTEM_PROMPT`, the config value for additional instructions must be empty.
+
+The default simple Agent still exists. If the user neither passes `--agent` nor sets any additional prompt, the CLI resolves to the built-in `default` Agent and uses its prompt.
 
 Final system prompt:
 
@@ -108,6 +112,8 @@ Additional user instructions:
 ```
 
 If `AGENT_SYSTEM_PROMPT` is empty, the final system prompt is only the built-in Agent prompt.
+
+`LoadConfigFromEnv()` must not default `AGENT_SYSTEM_PROMPT` to the default assistant prompt. The default prompt's only source of truth is the built-in `default` Agent.
 
 `agent config env` should continue to print `AGENT_SYSTEM_PROMPT`, but describe it as optional additional instructions rather than the whole system prompt.
 
@@ -251,7 +257,7 @@ agent chat --agent tech
   -> eino.NewAgent() receives final system prompt
 ```
 
-`agent agents` only calls `agentcatalog.List()` and renders local metadata. It must bypass config loading and all app bootstrap paths.
+`agent agents` only calls `agentcatalog.List()` and renders local metadata. It must bypass config loading, root-level initialization hooks, and all app bootstrap paths.
 
 ## Config Model Change
 
