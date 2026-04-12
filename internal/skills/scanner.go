@@ -1,0 +1,250 @@
+package skills
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	skillsDirName = "skills"
+	skillFileName = "SKILL.md"
+)
+
+type Skill struct {
+	Name        string
+	Description string
+	Path        string
+	Dir         string
+	Content     string
+}
+
+type Diagnostic struct {
+	Path   string
+	Reason string
+}
+
+type ScanResult struct {
+	Skills      []Skill
+	Diagnostics []Diagnostic
+}
+
+type metadata struct {
+	Name        string
+	Description string
+}
+
+func Scan(workspaceRoot string) ScanResult {
+	root := filepath.Clean(workspaceRoot)
+	skillsRoot := filepath.Join(root, skillsDirName)
+
+	entries, err := os.ReadDir(skillsRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return ScanResult{}
+		}
+		return ScanResult{
+			Diagnostics: []Diagnostic{{
+				Path:   skillsDirName,
+				Reason: fmt.Sprintf("read skills dir: %v", err),
+			}},
+		}
+	}
+
+	var result ScanResult
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		skillPath := filepath.Join(skillsRoot, entry.Name(), skillFileName)
+		if _, err := os.Stat(skillPath); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			result.Diagnostics = append(result.Diagnostics, Diagnostic{
+				Path:   relSlash(root, skillPath),
+				Reason: fmt.Sprintf("stat SKILL.md: %v", err),
+			})
+			continue
+		}
+
+		skill, diag := readSkill(root, skillPath)
+		if diag != nil {
+			result.Diagnostics = append(result.Diagnostics, *diag)
+			continue
+		}
+		result.Skills = append(result.Skills, skill)
+	}
+
+	return result
+}
+
+func readSkill(workspaceRoot string, skillPath string) (Skill, *Diagnostic) {
+	content, err := os.ReadFile(skillPath)
+	rel := relSlash(workspaceRoot, skillPath)
+	if err != nil {
+		return Skill{}, &Diagnostic{Path: rel, Reason: fmt.Sprintf("read SKILL.md: %v", err)}
+	}
+
+	meta, reason := parseMetadata(content)
+	if reason != "" {
+		return Skill{}, &Diagnostic{Path: rel, Reason: reason}
+	}
+
+	dir := filepath.Dir(skillPath)
+	return Skill{
+		Name:        meta.Name,
+		Description: meta.Description,
+		Path:        rel,
+		Dir:         relSlash(workspaceRoot, dir),
+		Content:     string(content),
+	}, nil
+}
+
+func parseMetadata(content []byte) (metadata, string) {
+	body := bytes.TrimPrefix(content, []byte{0xEF, 0xBB, 0xBF})
+
+	first, second, err := frontmatterBounds(body)
+	if err != nil {
+		return metadata{}, err.Error()
+	}
+
+	var doc yaml.Node
+	if err := yaml.Unmarshal(body[first:second], &doc); err != nil {
+		return metadata{}, fmt.Sprintf("parse frontmatter: %v", err)
+	}
+	if len(doc.Content) == 0 {
+		return metadata{}, "missing frontmatter"
+	}
+
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return metadata{}, "frontmatter must be a mapping"
+	}
+	if len(root.Content)%2 != 0 {
+		return metadata{}, "invalid frontmatter mapping"
+	}
+
+	var out metadata
+	seen := map[string]bool{}
+	for i := 0; i < len(root.Content); i += 2 {
+		keyNode := root.Content[i]
+		valueNode := root.Content[i+1]
+		if keyNode.Kind != yaml.ScalarNode || keyNode.Tag != "!!str" {
+			continue
+		}
+
+		key := strings.TrimSpace(keyNode.Value)
+		switch key {
+		case "name", "description":
+			if seen[key] {
+				return metadata{}, fmt.Sprintf("duplicate %s", key)
+			}
+			seen[key] = true
+
+			value, reason := scalarStringValue(valueNode, key == "name")
+			if reason != "" {
+				return metadata{}, reason
+			}
+			if key == "name" {
+				out.Name = value
+			} else {
+				out.Description = value
+			}
+		}
+	}
+
+	if !seen["name"] {
+		return metadata{}, "missing name"
+	}
+	if !seen["description"] {
+		return metadata{}, "missing description"
+	}
+
+	return out, ""
+}
+
+func scalarStringValue(node *yaml.Node, singleLine bool) (string, string) {
+	if node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
+		return "", "metadata values must be scalar strings"
+	}
+
+	value := strings.TrimSpace(node.Value)
+	if value == "" {
+		return "", "metadata values must not be empty"
+	}
+	if singleLine && (strings.ContainsAny(value, "\n\r")) {
+		return "", "name must be a single-line string"
+	}
+
+	return value, ""
+}
+
+func frontmatterBounds(content []byte) (int, int, error) {
+	offset := 0
+	for offset < len(content) {
+		lineStart := offset
+		lineEnd, next := nextLine(content, offset)
+		line := trimLineEnding(content[lineStart:lineEnd])
+
+		if isBlankLine(line) {
+			offset = next
+			continue
+		}
+		if bytes.Equal(line, []byte("---")) {
+			bodyStart := next
+			for bodyStart < len(content) {
+				frontStart := bodyStart
+				frontEnd, frontNext := nextLine(content, bodyStart)
+				frontLine := trimLineEnding(content[frontStart:frontEnd])
+				if bytes.Equal(frontLine, []byte("---")) {
+					return bodyStart, frontEnd, nil
+				}
+				bodyStart = frontNext
+			}
+			return 0, 0, fmt.Errorf("missing frontmatter end delimiter")
+		}
+		return 0, 0, fmt.Errorf("missing frontmatter")
+	}
+	return 0, 0, fmt.Errorf("missing frontmatter")
+}
+
+func nextLine(content []byte, start int) (lineEnd int, next int) {
+	if start >= len(content) {
+		return len(content), len(content)
+	}
+	i := bytes.IndexByte(content[start:], '\n')
+	if i < 0 {
+		return len(content), len(content)
+	}
+	lineEnd = start + i
+	next = lineEnd + 1
+	return lineEnd, next
+}
+
+func trimLineEnding(line []byte) []byte {
+	line = bytes.TrimSuffix(line, []byte{'\r'})
+	return line
+}
+
+func isBlankLine(line []byte) bool {
+	for _, b := range line {
+		if b != ' ' && b != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+func relSlash(workspaceRoot string, path string) string {
+	rel, err := filepath.Rel(workspaceRoot, path)
+	if err != nil {
+		return filepath.ToSlash(path)
+	}
+	return filepath.ToSlash(rel)
+}
