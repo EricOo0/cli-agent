@@ -28,7 +28,7 @@ func BuildPromptSnippet(index *Index) string {
 		b.WriteString("- ")
 		b.WriteString(skill.Name)
 		b.WriteString(": ")
-		b.WriteString(skill.Description)
+		b.WriteString(singleLineText(skill.Description))
 		b.WriteString("\n")
 	}
 
@@ -40,5 +40,9 @@ func BuildPromptSnippet(index *Index) string {
 		b.WriteString("More skills are available. Use skills_list or skills_search to inspect them.\n")
 	}
 
-	return b.String()
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func singleLineText(value string) string {
+	return strings.Join(strings.Fields(value), " ")
 }
