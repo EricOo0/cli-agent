@@ -142,7 +142,7 @@ func parseMetadata(content []byte) (metadata, string) {
 			continue
 		}
 
-		key := strings.TrimSpace(keyNode.Value)
+		key := keyNode.Value
 		switch key {
 		case "name", "description":
 			if seen[key] {
