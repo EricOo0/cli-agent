@@ -10,6 +10,7 @@
 - 基础 stop policy
 - 本地 `status / inspect / export` 可观测命令
 - 内置 Agent 角色：默认助手、股票技术面、股票基本面与消息面、股票板块分析
+- 项目级 skills：扫描 `./skills/*/SKILL.md`，支持搜索、加载和按需使用资源
 
 ## 系统架构
 
@@ -96,6 +97,30 @@
 | export            | 已支持导出 JSON                                  |
 +-------------------+--------------------------------------------------+
 ```
+
+## 项目 Skills
+
+项目级 skill 以目录组织，推荐结构如下：
+
+```text
+skills/
+  stock-research/
+    SKILL.md
+    scripts/
+```
+
+`SKILL.md` 使用 frontmatter 描述元信息，最少包含 `name` 和 `description`：
+
+```markdown
+---
+name: stock-research
+description: 股票研究的项目级 skill
+---
+
+# stock-research
+```
+
+聊天时会扫描 `./skills`，并注入前 5 个匹配 skill 的摘要；需要完整 skill 内容时，显式调用 `skill_load`。`scripts/` 下的脚本不会自动执行，shell 相关操作仍然需要确认。
 
 ## 运行前提
 
@@ -211,6 +236,26 @@ go run ./cmd/agent agents
 | `stock-tech` | `tech` | 股票行情技术面分析 |
 | `stock-fundamental` | `fund` | 股票基本面与消息面分析 |
 | `stock-sector` | `sector` | 股票板块分析 |
+
+### `skills`
+
+列出可用的项目级 skills：
+
+```bash
+go run ./cmd/agent skills list
+```
+
+按关键词搜索 skills：
+
+```bash
+go run ./cmd/agent skills search 股票
+```
+
+查看指定 skill 的摘要与内容入口：
+
+```bash
+go run ./cmd/agent skills show stock-research
+```
 
 ### `status`
 
