@@ -40,24 +40,52 @@ func renderToolOutput(w io.Writer, toolName string, output string) {
 	}
 
 	switch toolName {
-	case "shell":
+	case "shell", "shell_status", "shell_interrupt", "shell_reset":
 		var result struct {
-			OK       bool   `json:"ok"`
-			ExitCode int    `json:"exit_code"`
-			Stdout   string `json:"stdout"`
-			Stderr   string `json:"stderr"`
+			OK             bool   `json:"ok"`
+			Status         string `json:"status"`
+			Exists         bool   `json:"exists"`
+			Cwd            string `json:"cwd"`
+			CurrentCommand string `json:"current_command"`
+			LastExitCode   string `json:"last_exit_code"`
+			RecentOutput   string `json:"recent_output"`
+			StatusMessage  string `json:"status_message"`
+			Output         string `json:"output"`
+			CleanupStatus  string `json:"cleanup_status"`
 		}
 		if err := json.Unmarshal([]byte(output), &result); err != nil {
+			fmt.Fprintf(w, "  %s\n", truncateOutput(output))
 			return
 		}
-		if !result.OK {
-			if stderr := strings.TrimSpace(result.Stderr); stderr != "" {
-				fmt.Fprintf(w, "  exit=%d stderr: %s\n", result.ExitCode, truncateOutput(stderr))
-			} else {
-				fmt.Fprintf(w, "  exit=%d\n", result.ExitCode)
-			}
-		} else if stdout := strings.TrimSpace(result.Stdout); stdout != "" {
-			fmt.Fprintf(w, "  %s\n", truncateOutput(stdout))
+
+		parts := make([]string, 0, 5)
+		if strings.TrimSpace(result.Status) != "" {
+			parts = append(parts, "status="+result.Status)
+		}
+		parts = append(parts, fmt.Sprintf("exists=%v", result.Exists))
+		if cwd := strings.TrimSpace(result.Cwd); cwd != "" {
+			parts = append(parts, "cwd="+cwd)
+		}
+		if cmd := strings.TrimSpace(result.CurrentCommand); cmd != "" {
+			parts = append(parts, "cmd="+truncateOutput(cmd))
+		}
+		if exit := strings.TrimSpace(result.LastExitCode); exit != "" {
+			parts = append(parts, "exit="+exit)
+		}
+		if len(parts) > 0 {
+			fmt.Fprintf(w, "  %s\n", strings.Join(parts, " "))
+		}
+		if msg := strings.TrimSpace(result.Output); msg != "" {
+			fmt.Fprintf(w, "  %s\n", truncateOutput(msg))
+		}
+		if msg := strings.TrimSpace(result.StatusMessage); msg != "" {
+			fmt.Fprintf(w, "  message: %s\n", truncateOutput(msg))
+		}
+		if recent := strings.TrimSpace(result.RecentOutput); recent != "" {
+			fmt.Fprintf(w, "  recent: %s\n", truncateOutput(recent))
+		}
+		if cleanup := strings.TrimSpace(result.CleanupStatus); cleanup != "" {
+			fmt.Fprintf(w, "  cleanup: %s\n", truncateOutput(cleanup))
 		}
 	case "read_file":
 		// 读取内容不需要打印
