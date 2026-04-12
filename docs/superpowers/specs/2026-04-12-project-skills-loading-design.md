@@ -145,6 +145,7 @@ Directory handling:
 
 Metadata handling:
 
+- Unreadable `SKILL.md`, permission errors, partial reads, or other filesystem read failures: invalid skill diagnostic.
 - Missing YAML frontmatter: invalid skill.
 - Invalid YAML frontmatter: invalid skill.
 - Missing `name`: invalid skill.
@@ -156,13 +157,21 @@ Name normalization:
 
 - trim surrounding spaces
 - lower-case for matching and sorting
-- preserve original metadata name for display
+- preserve the trimmed metadata `name` for display
+
+Display rule:
+
+- `skills_list`, `skills_search`, `skill_load`, prompt snippets, and CLI outputs show the trimmed metadata `name`, not the normalized lower-case key.
+- `skill_load` lookup remains case-insensitive against the normalized key.
 
 Diagnostics:
 
 - Invalid skills do not prevent chat startup.
 - Invalid skills are not returned as valid search/list/load results.
-- Diagnostics are available in tool and CLI outputs as a short section.
+- `skills_list` and `agent skills list` always include diagnostics when any invalid skill exists.
+- `skills_search` and `agent skills search` include diagnostics when invalid skills exist, because failed discovery can be relevant to search misses.
+- Successful `skill_load` and `agent skills show` do not include unrelated diagnostics.
+- Failed `skill_load` and failed `agent skills show` include available valid skill names and diagnostics.
 
 ## Model Tools
 
@@ -204,10 +213,11 @@ Input:
 
 Matching:
 
+- Trim the query before matching.
 - Split query by whitespace.
 - Match case-insensitively against `name + description`.
 - Score by number of query terms matched.
-- If query is empty, behave like `skills_list` but cap at 10 entries.
+- If the trimmed query is empty, behave like `skills_list` but cap at 10 entries.
 - Sort by score descending, then normalized name ascending.
 - Return up to 10 entries.
 
@@ -257,6 +267,10 @@ Resource listing:
 - Recursively list files under `scripts/`, `references/`, and `assets/`.
 - Cap at 50 resource paths.
 - If more exist, include a truncation note.
+- Do not follow symlinked directories.
+- Ignore symlinked files whose resolved path is outside `workspaceRoot/skills`.
+- Track visited real directories during traversal to prevent cycles.
+- Any resource traversal error becomes a resource diagnostics line in `skill_load` output, not a process error.
 
 Returns:
 
