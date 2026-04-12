@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/bytedance/cli-agent/internal/domain"
 	"github.com/bytedance/cli-agent/internal/store"
@@ -14,6 +15,22 @@ type InspectView struct {
 	Messages []domain.Message
 	Events   []domain.Event
 	Tools    []store.ToolCallView
+	Shell    *ShellInspectSummary
+}
+
+type ShellInspectSummary struct {
+	SourceTool     string `json:"source_tool"`
+	Status         string `json:"status"`
+	Exists         bool   `json:"exists"`
+	SessionShellID string `json:"session_shell_id"`
+	Cwd            string `json:"cwd"`
+	CurrentCommand string `json:"current_command"`
+	ElapsedMS      int64  `json:"elapsed_ms"`
+	IdleMS         int64  `json:"idle_ms"`
+	LastExitCode   string `json:"last_exit_code"`
+	RecentOutput   string `json:"recent_output"`
+	StatusMessage  string `json:"status_message"`
+	CleanupStatus  string `json:"cleanup_status,omitempty"`
 }
 
 // InspectService 负责查询 session 的可观测数据视图。
@@ -66,5 +83,25 @@ func (s *InspectService) LoadSessionView(ctx context.Context, sessionID string, 
 		Messages: messages,
 		Events:   events,
 		Tools:    tools,
+		Shell:    buildShellInspectSummary(tools),
 	}, nil
+}
+
+func buildShellInspectSummary(tools []store.ToolCallView) *ShellInspectSummary {
+	for _, tool := range tools {
+		if tool.ToolName != "shell" && tool.ToolName != "shell_status" && tool.ToolName != "shell_interrupt" && tool.ToolName != "shell_reset" {
+			continue
+		}
+		if tool.OutputText == "" {
+			continue
+		}
+
+		var snapshot ShellInspectSummary
+		if err := json.Unmarshal([]byte(tool.OutputText), &snapshot); err != nil {
+			continue
+		}
+		snapshot.SourceTool = tool.ToolName
+		return &snapshot
+	}
+	return nil
 }

@@ -51,6 +51,35 @@ func newInspectCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "summary> messages=%d tools=%d events=%d tasks(open=%d running=%d blocked=%d done=%d)\n",
 				len(view.Messages), len(view.Tools), len(view.Events), openCount, runningCount, blockedCount, doneCount)
 
+			fmt.Fprintf(cmd.OutOrStdout(), "\nshell>\n")
+			if view.Shell == nil {
+				fmt.Fprintf(cmd.OutOrStdout(), "  (none)\n")
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "  tool=%s status=%s exists=%v cwd=%s exit=%s\n",
+					view.Shell.SourceTool,
+					emptyAsDash(view.Shell.Status),
+					view.Shell.Exists,
+					emptyAsDash(view.Shell.Cwd),
+					emptyAsDash(view.Shell.LastExitCode),
+				)
+				if strings.TrimSpace(view.Shell.CurrentCommand) != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "  command=%s elapsed_ms=%d idle_ms=%d\n",
+						compactInspectText(view.Shell.CurrentCommand, 120),
+						view.Shell.ElapsedMS,
+						view.Shell.IdleMS,
+					)
+				}
+				if strings.TrimSpace(view.Shell.StatusMessage) != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "  message=%s\n", compactInspectText(view.Shell.StatusMessage, 120))
+				}
+				if strings.TrimSpace(view.Shell.CleanupStatus) != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "  cleanup=%s\n", compactInspectText(view.Shell.CleanupStatus, 120))
+				}
+				if strings.TrimSpace(view.Shell.RecentOutput) != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "  recent=%s\n", compactInspectText(view.Shell.RecentOutput, 120))
+				}
+			}
+
 			fmt.Fprintf(cmd.OutOrStdout(), "\nmessages>\n")
 			if len(view.Messages) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "  (none)\n")
