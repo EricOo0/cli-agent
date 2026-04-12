@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/bytedance/cli-agent/internal/artifact"
 	einoapp "github.com/bytedance/cli-agent/internal/eino"
 	"github.com/bytedance/cli-agent/internal/observe"
 	"github.com/bytedance/cli-agent/internal/runtime"
 	"github.com/bytedance/cli-agent/internal/service"
+	skillruntime "github.com/bytedance/cli-agent/internal/skills"
 	"github.com/bytedance/cli-agent/internal/store"
 	"github.com/bytedance/cli-agent/internal/tools"
 )
@@ -54,12 +56,21 @@ func BootstrapChatApp(ctx context.Context, cfg Config, approval tools.ApprovalHa
 		return nil, err
 	}
 
+	skillIndex := skillruntime.BuildIndex(deps.workspaceRoot, skillruntime.Scan(deps.workspaceRoot))
+	systemPrompt := cfg.SystemPrompt
+	if snippet := strings.TrimSpace(skillruntime.BuildPromptSnippet(skillIndex)); snippet != "" {
+		if systemPrompt != "" {
+			systemPrompt += "\n\n"
+		}
+		systemPrompt += snippet
+	}
+
 	modelCfg := einoapp.ModelConfig{
 		Provider:     cfg.Provider,
 		Model:        cfg.Model,
 		APIKey:       cfg.APIKey,
 		BaseURL:      cfg.BaseURL,
-		SystemPrompt: cfg.SystemPrompt,
+		SystemPrompt: systemPrompt,
 		Timeout:      cfg.Timeout,
 		MaxToolSteps: 8,
 	}
@@ -85,8 +96,20 @@ func BootstrapChatApp(ctx context.Context, cfg Config, approval tools.ApprovalHa
 	if err != nil {
 		return nil, fmt.Errorf("build todo_write tool: %w", err)
 	}
+	skillsListTool, err := skillruntime.NewListTool(skillIndex)
+	if err != nil {
+		return nil, fmt.Errorf("build skills_list tool: %w", err)
+	}
+	skillsSearchTool, err := skillruntime.NewSearchTool(skillIndex)
+	if err != nil {
+		return nil, fmt.Errorf("build skills_search tool: %w", err)
+	}
+	skillLoadTool, err := skillruntime.NewLoadTool(skillIndex)
+	if err != nil {
+		return nil, fmt.Errorf("build skill_load tool: %w", err)
+	}
 
-	registry, err := tools.NewRegistry(callbackBridge, nil, approval, readFileTool, writeFileTool, editFileTool, shellTool, todoWriteTool)
+	registry, err := tools.NewRegistry(callbackBridge, nil, approval, readFileTool, writeFileTool, editFileTool, shellTool, todoWriteTool, skillsListTool, skillsSearchTool, skillLoadTool)
 	if err != nil {
 		return nil, fmt.Errorf("build tool registry: %w", err)
 	}
