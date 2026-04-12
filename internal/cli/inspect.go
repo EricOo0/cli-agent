@@ -69,6 +69,9 @@ func newInspectCmd() *cobra.Command {
 					if strings.TrimSpace(tool.InputJSON) != "" {
 						line += " args=" + compactInspectText(tool.InputJSON, 120)
 					}
+					if strings.TrimSpace(tool.OutputText) != "" {
+						line += " out=" + compactInspectText(tool.OutputText, 120)
+					}
 					if strings.TrimSpace(tool.ErrorText) != "" {
 						line += " error=" + compactInspectText(tool.ErrorText, 120)
 					}

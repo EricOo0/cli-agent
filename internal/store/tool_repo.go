@@ -22,10 +22,11 @@ type ToolFailure struct {
 
 // ToolCallView 描述 inspect 输出所需的工具调用视图。
 type ToolCallView struct {
-	ToolName  string
-	Status    string
-	InputJSON string
-	ErrorText string
+	ToolName   string
+	Status     string
+	InputJSON  string
+	OutputText string
+	ErrorText  string
 }
 
 // CreateToolCallParams 描述工具调用开始时需要写入的字段。
@@ -172,7 +173,7 @@ func (r *ToolRepo) ListRecentFailuresBySession(ctx context.Context, sessionID st
 func (r *ToolRepo) ListCallsBySession(ctx context.Context, sessionID string, limit int) ([]ToolCallView, error) {
 	rows, err := r.db.QueryContext(
 		ctx,
-		`SELECT tc.tool_name, tc.status, tc.input_json, COALESCE(tr.error_text, '')
+		`SELECT tc.tool_name, tc.status, tc.input_json, COALESCE(tr.output_text, ''), COALESCE(tr.error_text, '')
 		 FROM tool_calls tc
 		 LEFT JOIN tool_results tr ON tr.tool_call_id = tc.id
 		 WHERE tc.session_id = ?
@@ -189,7 +190,7 @@ func (r *ToolRepo) ListCallsBySession(ctx context.Context, sessionID string, lim
 	var calls []ToolCallView
 	for rows.Next() {
 		var call ToolCallView
-		if err := rows.Scan(&call.ToolName, &call.Status, &call.InputJSON, &call.ErrorText); err != nil {
+		if err := rows.Scan(&call.ToolName, &call.Status, &call.InputJSON, &call.OutputText, &call.ErrorText); err != nil {
 			return nil, fmt.Errorf("scan tool call: %w", err)
 		}
 		calls = append(calls, call)
