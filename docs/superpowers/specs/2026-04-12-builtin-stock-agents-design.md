@@ -66,6 +66,8 @@ agent agents
 
 The command prints built-in Agent names, aliases, and descriptions. It must not require model environment variables or open the local SQLite database.
 
+Implementation rule: `agent agents` must call `agentcatalog.List()` directly from the CLI command and must not call `app.LoadConfigFromEnv`, `app.BootstrapLocalApp`, or `app.BootstrapChatApp`.
+
 Output order must be stable:
 
 1. `default`
@@ -124,7 +126,13 @@ Aliases: none.
 
 Description: general terminal AI assistant.
 
-Behavior: preserves the current default assistant behavior.
+System prompt source of truth:
+
+```text
+You are a helpful terminal AI assistant.
+```
+
+Behavior: preserves the current default assistant behavior by moving the existing `app.DefaultSystemPrompt` value into the built-in Agent catalog or by referencing the same constant from the catalog. There must be only one source of truth for the default prompt after implementation.
 
 ### `stock-tech`
 
@@ -243,7 +251,7 @@ agent chat --agent tech
   -> eino.NewAgent() receives final system prompt
 ```
 
-`agent agents` only calls `agentcatalog.List()` and renders local metadata.
+`agent agents` only calls `agentcatalog.List()` and renders local metadata. It must bypass config loading and all app bootstrap paths.
 
 ## Config Model Change
 
@@ -269,7 +277,7 @@ type Config struct {
 - Empty `--agent`: resolve to `default`.
 - Unknown `--agent`: return an error with available names and aliases.
 - Empty `AGENT_SYSTEM_PROMPT`: do not add an additional-instructions block.
-- Alias collision: treat as a catalog construction error. Tests or validation should catch it.
+- Catalog key collision: every normalized canonical name and alias must be unique across the whole catalog, including alias-vs-name collisions. Treat any collision as a catalog construction error. Tests or validation should catch it.
 - Whitespace around names and prompts: trim before use.
 
 ## Files Expected To Change
