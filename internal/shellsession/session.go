@@ -3,6 +3,7 @@ package shellsession
 import (
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 )
@@ -23,6 +24,7 @@ type ShellSession struct {
 	BaseEnv       []string
 
 	mu           sync.Mutex
+	cwd          string
 	state        ShellState
 	current      *RunningCommand
 	lastExitCode string
@@ -39,7 +41,7 @@ func (s *ShellSession) Snapshot(now time.Time) ShellSnapshot {
 		Status:         s.state,
 		Exists:         true,
 		SessionShellID: s.ID,
-		Cwd:            s.Workspace,
+		Cwd:            s.cwd,
 		LastExitCode:   s.lastExitCode,
 		RecentOutput:   s.recentOutput,
 		StatusMessage:  s.brokenReason,
@@ -63,4 +65,24 @@ func pickShellCommand() (name string, args []string) {
 		return "bash", []string{"--noprofile", "--norc"}
 	}
 	return "sh", nil
+}
+
+func sanitizeBaseEnv(base []string) []string {
+	filtered := make([]string, 0, len(base)+3)
+	for _, entry := range base {
+		switch {
+		case strings.HasPrefix(entry, "PS1="):
+			continue
+		case strings.HasPrefix(entry, "PROMPT_COMMAND="):
+			continue
+		case strings.HasPrefix(entry, "BASH_SILENCE_DEPRECATION_WARNING="):
+			continue
+		default:
+			filtered = append(filtered, entry)
+		}
+	}
+	filtered = append(filtered, "PS1=")
+	filtered = append(filtered, "PROMPT_COMMAND=")
+	filtered = append(filtered, "BASH_SILENCE_DEPRECATION_WARNING=1")
+	return filtered
 }

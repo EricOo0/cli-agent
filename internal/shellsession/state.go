@@ -35,3 +35,8 @@ func NoSessionSnapshot() ShellSnapshot {
 		StatusMessage: "no shell session exists for this chat session",
 	}
 }
+
+type sentinelResult struct {
+	ExitCode string
+	Cwd      string
+}

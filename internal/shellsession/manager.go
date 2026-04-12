@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/creack/pty"
@@ -38,8 +37,7 @@ func (m *Manager) GetOrCreate(chatSessionID string) (*ShellSession, error) {
 	name, args := pickShellCommand()
 	cmd := exec.Command(name, args...)
 	cmd.Dir = m.workspaceRoot
-	cmd.Env = append([]string(nil), m.baseEnv...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = sanitizeBaseEnv(m.baseEnv)
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
@@ -52,10 +50,15 @@ func (m *Manager) GetOrCreate(chatSessionID string) (*ShellSession, error) {
 		Cmd:           cmd,
 		PTY:           ptmx,
 		Workspace:     m.workspaceRoot,
-		BaseEnv:       append([]string(nil), m.baseEnv...),
+		BaseEnv:       sanitizeBaseEnv(m.baseEnv),
+		cwd:           m.workspaceRoot,
 		state:         ShellStateIdle,
 	}
 	session.startReader()
+	if err := session.initializeShell(); err != nil {
+		_ = teardownSession(session)
+		return nil, err
+	}
 	m.mu.Lock()
 	m.sessions[chatSessionID] = session
 	m.mu.Unlock()
@@ -117,11 +120,26 @@ func (m *Manager) Interrupt(chatSessionID string) ShellResult {
 		}
 	}
 
-	if err := unix.Kill(-pid, unix.SIGINT); err != nil {
-		session.markBroken(fmt.Sprintf("interrupt failed: %v", err))
-		return ShellResult{
-			Snapshot: session.Snapshot(time.Now()),
-			Output:   "interrupt failed; call shell_reset",
+	if session.PTY != nil {
+		if _, err := session.PTY.Write([]byte{3}); err == nil {
+			waitForCondition(nil, defaultInterruptWait, func() bool {
+				session.mu.Lock()
+				defer session.mu.Unlock()
+				return session.state != ShellStateRunning
+			})
+		}
+	}
+
+	session.mu.Lock()
+	stillRunning := session.state == ShellStateRunning
+	session.mu.Unlock()
+	if stillRunning {
+		if err := unix.Kill(-pid, unix.SIGINT); err != nil {
+			session.markBroken(fmt.Sprintf("interrupt failed: %v", err))
+			return ShellResult{
+				Snapshot: session.Snapshot(time.Now()),
+				Output:   "interrupt failed; call shell_reset",
+			}
 		}
 	}
 

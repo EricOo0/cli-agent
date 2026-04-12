@@ -19,6 +19,7 @@ const (
 	maxRecentOutputBytes  = 8192
 	maxCommandOutputBytes = 8192
 	sentinelPrefix        = "__CLI_AGENT_DONE__:"
+	cwdPrefix             = "__CLI_AGENT_CWD__:"
 )
 
 func NormalizeShellWait(ms int) time.Duration {
@@ -41,7 +42,7 @@ func newCommandToken() string {
 }
 
 func wrapCommand(command string, token string) string {
-	return command + "\nprintf '\\n" + sentinelPrefix + token + ":%s\\n' \"$?\"\n"
+	return "{ " + command + "; __cli_agent_exit=$?; __cli_agent_cwd=\"$PWD\"; printf '" + sentinelPrefix + token + ":%s\\n' \"$__cli_agent_exit\"; printf '" + cwdPrefix + token + ":%s\\n' \"$__cli_agent_cwd\"; unset __cli_agent_exit __cli_agent_cwd; }\n"
 }
 
 func parseSentinelLine(line string, token string) (exitCode string, ok bool) {
@@ -60,6 +61,15 @@ func parseSentinelLine(line string, token string) (exitCode string, ok bool) {
 		}
 	}
 	return exitCode, true
+}
+
+func parseCWDLine(line string, token string) (cwd string, ok bool) {
+	line = strings.TrimSpace(line)
+	prefix := cwdPrefix + token + ":"
+	if !strings.HasPrefix(line, prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(strings.TrimPrefix(line, prefix)), true
 }
 
 func appendBounded(current string, addition string, maxBytes int) string {
@@ -129,8 +139,12 @@ func (s *ShellSession) handleOutputLine(line string) {
 
 	if s.current != nil {
 		if exitCode, ok := parseSentinelLine(line, s.current.Token); ok {
-			s.state = ShellStateIdle
 			s.lastExitCode = exitCode
+			return
+		}
+		if cwd, ok := parseCWDLine(line, s.current.Token); ok {
+			s.cwd = cwd
+			s.state = ShellStateIdle
 			s.current = nil
 			s.brokenReason = ""
 			return
@@ -146,6 +160,25 @@ func (s *ShellSession) markBroken(reason string) {
 	defer s.mu.Unlock()
 	s.state = ShellStateBroken
 	s.brokenReason = reason
+}
+
+func (s *ShellSession) initializeShell() error {
+	if s.PTY == nil {
+		return fmt.Errorf("missing shell pty")
+	}
+	if _, err := io.WriteString(s.PTY, "stty -echo\n"); err != nil {
+		return fmt.Errorf("disable echo: %w", err)
+	}
+	s.recentOutput = ""
+	result := s.Run(context.Background(), "pwd", defaultShellWait)
+	if result.Snapshot.Status == ShellStateBroken {
+		return fmt.Errorf("initialize shell: %s", result.Snapshot.StatusMessage)
+	}
+	if strings.TrimSpace(result.Snapshot.Cwd) == "" {
+		return fmt.Errorf("initialize shell: failed to capture cwd")
+	}
+	s.recentOutput = ""
+	return nil
 }
 
 func (s *ShellSession) Run(ctx context.Context, command string, wait time.Duration) ShellResult {
@@ -215,7 +248,7 @@ func (s *ShellSession) Run(ctx context.Context, command string, wait time.Durati
 	default:
 		return ShellResult{
 			Snapshot: snapshot,
-			Output:   s.recentOutput,
+			Output:   strings.TrimSpace(s.recentOutput),
 		}
 	}
 }
