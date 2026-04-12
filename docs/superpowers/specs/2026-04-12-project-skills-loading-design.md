@@ -60,6 +60,16 @@ Required metadata:
 - `name`
 - `description`
 
+Both values must be YAML scalar strings after parsing and must be non-empty after trimming. Non-string YAML types such as arrays, maps, booleans, or numbers make the skill invalid. Block scalar strings are allowed for `description` if the final trimmed value is non-empty.
+
+Parsing rules:
+
+- Allow a UTF-8 BOM before the opening frontmatter delimiter.
+- Allow blank lines before the opening frontmatter delimiter.
+- Frontmatter starts at the first non-blank line and must be `---`.
+- Frontmatter ends at the next line that is exactly `---`.
+- Duplicate `name` or `description` keys make the skill invalid.
+
 Optional directories:
 
 - `scripts/`: executable helper scripts. Not auto-executed and not auto-registered as tools.
@@ -150,6 +160,8 @@ Metadata handling:
 - Invalid YAML frontmatter: invalid skill.
 - Missing `name`: invalid skill.
 - Missing `description`: invalid skill.
+- Non-string `name` or `description`: invalid skill.
+- Duplicate `name` or `description` frontmatter keys: invalid skill.
 - Empty `name` or `description` after trim: invalid skill.
 - Duplicate normalized `name`: all skills with that normalized name are invalid.
 
@@ -172,6 +184,15 @@ Diagnostics:
 - `skills_search` and `agent skills search` include diagnostics when invalid skills exist, because failed discovery can be relevant to search misses.
 - Successful `skill_load` and `agent skills show` do not include unrelated diagnostics.
 - Failed `skill_load` and failed `agent skills show` include available valid skill names and diagnostics.
+
+Diagnostics emission matrix:
+
+| Operation | Success with valid results | No match / empty list | Unknown skill | Invalid skills exist |
+|-----------|----------------------------|------------------------|---------------|----------------------|
+| `skills_list` / `agent skills list` | Include diagnostics section only if invalid skills exist | Include diagnostics section only if invalid skills exist | N/A | Yes |
+| `skills_search` / `agent skills search` | Include diagnostics section only if invalid skills exist | Include diagnostics section only if invalid skills exist | N/A | Yes |
+| `skill_load` / `agent skills show` | Do not include unrelated invalid-skill diagnostics | N/A | Include available valid skills and diagnostics if any invalid skills exist | Only on failure |
+| `skill_load` resource traversal | Include resource diagnostics in the successful load output if resource listing had errors | N/A | N/A | N/A |
 
 ## Model Tools
 
@@ -260,6 +281,17 @@ Behavior:
 - List resources under `scripts/`, `references/`, and `assets/`.
 - Do not read resource contents.
 - Do not execute scripts.
+
+Content size limit:
+
+- `SKILL.md` content returned by `skill_load` is capped at 64 KiB.
+- If the file is larger, return the first 64 KiB and append:
+
+```text
+[truncated: SKILL.md exceeds 65536 bytes; use read_file on <path> for targeted follow-up]
+```
+
+- The scanner may still parse metadata from files larger than 64 KiB, but `skill_load` output must be capped.
 
 Resource listing:
 
