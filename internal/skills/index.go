@@ -116,13 +116,7 @@ func (idx *Index) FormatList(limit int, includeDiagnostics bool) string {
 		max = len(idx.skills)
 	}
 	for i := 0; i < max; i++ {
-		skill := idx.skills[i]
-		b.WriteString(fmt.Sprintf("%d. %s", i+1, skill.Name))
-		if desc := strings.TrimSpace(skill.Description); desc != "" {
-			b.WriteString(" - ")
-			b.WriteString(desc)
-		}
-		b.WriteString("\n")
+		appendSkillEntry(&b, i+1, idx.skills[i])
 	}
 	if len(idx.skills) > max {
 		b.WriteString("More skills exist. Use skills_search with a query to narrow results.\n")
@@ -186,15 +180,11 @@ func (idx *Index) FormatSearch(query string, includeDiagnostics bool) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("Skills:\n")
+	b.WriteString("skills_search results for: ")
+	b.WriteString(trimmed)
+	b.WriteString("\n")
 	for i, match := range matches {
-		skill := match.skill
-		b.WriteString(fmt.Sprintf("%d. %s", i+1, skill.Name))
-		if desc := strings.TrimSpace(skill.Description); desc != "" {
-			b.WriteString(" - ")
-			b.WriteString(desc)
-		}
-		b.WriteString("\n")
+		appendSkillEntry(&b, i+1, match.skill)
 	}
 	if includeDiagnostics && len(idx.diagnostics) > 0 {
 		b.WriteString("\n")
@@ -453,4 +443,14 @@ func appendDiagnostics(builder *strings.Builder, diagnostics []Diagnostic) {
 		builder.WriteString(diagnostic.Reason)
 		builder.WriteString("\n")
 	}
+}
+
+func appendSkillEntry(builder *strings.Builder, number int, skill Skill) {
+	builder.WriteString(fmt.Sprintf("%d. %s\n", number, skill.Name))
+	builder.WriteString("   path: ")
+	builder.WriteString(skill.Path)
+	builder.WriteString("\n")
+	builder.WriteString("   description: ")
+	builder.WriteString(strings.TrimSpace(skill.Description))
+	builder.WriteString("\n")
 }
