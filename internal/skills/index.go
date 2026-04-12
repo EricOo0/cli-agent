@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -220,7 +221,7 @@ func (idx *Index) FormatLoad(name string) (string, error) {
 
 	content := skill.Content
 	if len(content) > loadContentLimit {
-		content = content[:loadContentLimit]
+		content = truncateUTF8(content, loadContentLimit)
 	}
 	b.WriteString(content)
 	if len(skill.Content) > loadContentLimit {
@@ -451,6 +452,25 @@ func appendSkillEntry(builder *strings.Builder, number int, skill Skill) {
 	builder.WriteString(skill.Path)
 	builder.WriteString("\n")
 	builder.WriteString("   description: ")
-	builder.WriteString(strings.TrimSpace(skill.Description))
+	builder.WriteString(oneLineText(skill.Description))
 	builder.WriteString("\n")
+}
+
+func oneLineText(value string) string {
+	fields := strings.Fields(value)
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.Join(fields, " ")
+}
+
+func truncateUTF8(value string, limit int) string {
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+	return value[:end]
 }
