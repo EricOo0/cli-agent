@@ -19,11 +19,14 @@ type ToolEventRecorder interface {
 
 // DefaultPermissions 返回默认的工具权限配置。
 var DefaultPermissions = map[string]PermissionLevel{
-	"read_file":  PermissionAuto,
-	"todo_write": PermissionAuto,
-	"write_file": PermissionConfirm,
-	"edit_file":  PermissionConfirm,
-	"shell":      PermissionConfirm,
+	"read_file":     PermissionAuto,
+	"skills_list":   PermissionAuto,
+	"skills_search": PermissionAuto,
+	"skill_load":    PermissionAuto,
+	"todo_write":    PermissionAuto,
+	"write_file":    PermissionConfirm,
+	"edit_file":     PermissionConfirm,
+	"shell":         PermissionConfirm,
 }
 
 // Registry 负责维护工具定义、执行入口以及工具记录桥接。
