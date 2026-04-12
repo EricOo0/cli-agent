@@ -2,10 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/bytedance/cli-agent/internal/agentcatalog"
 	"github.com/bytedance/cli-agent/internal/app"
+	skillruntime "github.com/bytedance/cli-agent/internal/skills"
 	"github.com/spf13/cobra"
 )
 
@@ -27,8 +29,91 @@ func NewRootCmd() *cobra.Command {
 	cmd.AddCommand(newInspectCmd())
 	cmd.AddCommand(newExportCmd())
 	cmd.AddCommand(newAgentsCmd())
+	cmd.AddCommand(newSkillsCmd())
 
 	return cmd
+}
+
+func loadSkillsIndexForCLI() (*skillruntime.Index, error) {
+	workspaceRoot, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	return skillruntime.BuildIndex(workspaceRoot, skillruntime.Scan(workspaceRoot)), nil
+}
+
+func newSkillsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "skills",
+		Short: "Inspect project skills",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(newSkillsListCmd())
+	cmd.AddCommand(newSkillsSearchCmd())
+	cmd.AddCommand(newSkillsShowCmd())
+	return cmd
+}
+
+func newSkillsListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List available skills",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			index, err := loadSkillsIndexForCLI()
+			if err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), index.FormatList(50, true))
+			return err
+		},
+	}
+}
+
+func newSkillsSearchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "search <query>",
+		Short: "Search skills by keyword",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			index, err := loadSkillsIndexForCLI()
+			if err != nil {
+				return err
+			}
+
+			query := strings.Join(args, " ")
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), index.FormatSearch(query, true))
+			return err
+		},
+	}
+}
+
+func newSkillsShowCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <name>",
+		Short: "Show a skill's instructions",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			index, err := loadSkillsIndexForCLI()
+			if err != nil {
+				return err
+			}
+
+			output, loadErr := index.FormatLoad(args[0])
+			if loadErr != nil {
+				if output != "" {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), output)
+				}
+				return loadErr
+			}
+
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), output)
+			return err
+		},
+	}
 }
 
 func newAgentsCmd() *cobra.Command {
