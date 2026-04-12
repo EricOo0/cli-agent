@@ -60,7 +60,7 @@ Required metadata:
 - `name`
 - `description`
 
-Both values must be YAML scalar strings after parsing and must be non-empty after trimming. Non-string YAML types such as arrays, maps, booleans, or numbers make the skill invalid. Block scalar strings are allowed for `description` if the final trimmed value is non-empty.
+Both values must be YAML scalar strings after parsing and must be non-empty after trimming. Non-string YAML types such as arrays, maps, booleans, or numbers make the skill invalid. `name` must be a single-line scalar string; any newline in the parsed `name` value makes the skill invalid. Block scalar strings are allowed for `description` if the final trimmed value is non-empty.
 
 Parsing rules:
 
@@ -161,6 +161,7 @@ Metadata handling:
 - Missing `name`: invalid skill.
 - Missing `description`: invalid skill.
 - Non-string `name` or `description`: invalid skill.
+- Multiline `name`: invalid skill.
 - Duplicate `name` or `description` frontmatter keys: invalid skill.
 - Empty `name` or `description` after trim: invalid skill.
 - Duplicate normalized `name`: all skills with that normalized name are invalid.
@@ -261,6 +262,8 @@ No match is not an error. Return:
 No matching skills found for: <query>
 Use skills_list to inspect all available skills.
 ```
+
+If invalid skills exist, append the same diagnostics section used by successful `skills_search` output.
 
 ### `skill_load`
 
@@ -373,7 +376,7 @@ Output mirrors model tools:
 - `agent skills search <query>` mirrors `skills_search`.
 - `agent skills show <name>` mirrors `skill_load`.
 
-`agent skills show` prints diagnostics only when load fails or invalid skills are relevant to the failure.
+`agent skills show` mirrors `skill_load` output exactly. It prints diagnostics when load fails, and also prints resource traversal diagnostics when a successful load had resource listing warnings. It does not print unrelated invalid-skill diagnostics on successful loads.
 
 ## Code Structure
 
