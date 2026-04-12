@@ -75,7 +75,7 @@ func BootstrapChatApp(ctx context.Context, cfg Config, approval tools.ApprovalHa
 		BaseURL:      cfg.BaseURL,
 		SystemPrompt: systemPrompt,
 		Timeout:      cfg.Timeout,
-		MaxToolSteps: 8,
+		MaxToolSteps: 25,
 	}
 
 	callbackBridge := einoapp.NewCallbackBridge(deps.toolRepo, deps.eventSink)
