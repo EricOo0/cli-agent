@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/bytedance/cli-agent/internal/agentcatalog"
 	"github.com/bytedance/cli-agent/internal/app"
 	"github.com/spf13/cobra"
 )
@@ -24,8 +26,28 @@ func NewRootCmd() *cobra.Command {
 	cmd.AddCommand(newStatusCmd())
 	cmd.AddCommand(newInspectCmd())
 	cmd.AddCommand(newExportCmd())
+	cmd.AddCommand(newAgentsCmd())
 
 	return cmd
+}
+
+func newAgentsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "agents",
+		Short: "List built-in agents",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			for _, agent := range agentcatalog.List() {
+				aliases := "-"
+				if len(agent.Aliases) > 0 {
+					aliases = strings.Join(agent.Aliases, ",")
+				}
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%-23s aliases: %-13s %s\n", agent.Name, aliases, agent.Description); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
 }
 
 func newConfigCmd() *cobra.Command {
