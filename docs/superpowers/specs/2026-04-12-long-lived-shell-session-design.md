@@ -173,6 +173,21 @@ Interpretation:
 - `recent_output`: recent stdout/stderr excerpt, not full stream
 - `status_message`: short human-readable interpretation such as `command still producing output` or `no output seen recently`
 
+`no_session` snapshot contract:
+
+```text
+status=no_session
+exists=false
+session_shell_id=""
+cwd=""
+current_command=""
+elapsed_ms=0
+idle_ms=0
+last_exit_code=""
+recent_output=""
+status_message="no shell session exists for this chat session"
+```
+
 ## Recommended Model Decision Policy
 
 This policy should be reflected in tool descriptions or shell prompt guidance:
@@ -307,7 +322,9 @@ Initial shell state:
 - env = inherited process environment snapshot
 - shell must own a controlling PTY/terminal before accepting commands
 - the manager must detect shell readiness after startup/reset before marking the session `idle`
-- Ctrl+C is sent to the PTY foreground command path, not to an arbitrary detached process
+- the shell process must be the session leader for its PTY-backed process group
+- the current shell session must be treated as one foreground process-group domain for first version
+- Ctrl+C is sent to that foreground process group, not to an arbitrary child PID
 
 ## Command Boundary Detection
 
@@ -346,6 +363,7 @@ Sentinel requirements:
 Execution model:
 
 1. If shell session is missing, create it.
+2. If shell session is `broken`, reject the command and instruct the model to call `shell_reset`.
 2. If shell session is `running`, reject the new command.
 3. Start command and mark shell `running`.
 4. Wait up to `wait_ms`.
@@ -380,13 +398,13 @@ Execution model:
 
 Execution model:
 
-1. Tear down current shell session if it exists.
+1. Tear down the current shell session process group if it exists.
 2. Create a new shell session.
 3. Return an `idle` snapshot.
 
 Hard recovery requirement:
 
-- Reset must terminate the shell process group, not only the direct shell process.
+- Reset must terminate the shell session's process group, not only the direct shell process.
 - If process-group teardown is incomplete or cannot be confirmed, the new session must still be created, but the result should report partial cleanup so the system can surface that state.
 
 ## Concurrency Rules
